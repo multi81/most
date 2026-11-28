@@ -165,6 +165,9 @@ nav{background:var(--glass);backdrop-filter:blur(24px) saturate(180%);-webkit-ba
 .seg button[aria-pressed=true]{box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.06)}
 /* ряд кнопок: по центру, обычная кнопка рядом с большой — той же высоты (17.11: «Скопировать / Готово» стояли криво) */
 .actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,12px);max-width:min(560px,calc(100vw - 32px));padding:12px 18px;border-radius:12px;background:var(--ink,#1c1c1e);color:var(--bg,#fff);font-size:14px;box-shadow:0 8px 30px rgba(0,0,0,.25);opacity:0;transition:opacity .25s,transform .25s;z-index:50}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (max-width:767px){.toast{bottom:84px}}
 .pwrow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.pwval code{font-size:14px;user-select:all;-webkit-user-select:all}
 .actions .btn{height:40px;padding:0 18px;font-size:14.5px;border-radius:10px}
 /* карточки с кнопкой внизу: в одном ряду кнопки на одном уровне при любой длине текста над ними */
@@ -614,22 +617,26 @@ async function loadServers(){
     $("srvlist").querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{ if(!confirm("Удалить сервер «"+b.dataset.n+"» из программы? На самом сервере ничего не изменится.")) return; try{ await api("/api/profiles/delete",{ID:b.dataset.del}); loadServers(); }catch(e){ alert(e.message); } });
   }catch(e){ $("srvlist").textContent=e.message; }
 }
+// короткое сообщение внизу окна (само исчезает)
+function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d);
+  requestAnimationFrame(()=>d.classList.add("on")); setTimeout(()=>{ d.classList.remove("on"); setTimeout(()=>d.remove(),400); },6000); }
 // ----- мастер «Новый сервер» -----
 // установленные серверы: подставить их данные в форму мастера (пароль root — вводят каждый раз)
 async function loadKnown(){
   try{ const list=await api("/api/profiles"); $("sv-known").hidden=!list.length;
     $("sv-knownlist").innerHTML=list.map(p=>'<div class="row"><div><b>'+esc(p.name)+'</b><small>'+esc(p.server)+'</small></div><button class="btn" data-fill="'+p.id+'">Подставить</button></div>').join("");
     $("sv-knownlist").querySelectorAll("[data-fill]").forEach(b=>b.onclick=async()=>{ try{ const i=await api("/api/profiles/setup-info?id="+encodeURIComponent(b.dataset.fill));
-      $("sv-host").value=i.host||""; $("sv-port").value=i.port||22; $("sv-user").value="root"; $("sv-name").value=i.name||"";
+      svFillId=b.dataset.fill; $("sv-host").value=i.host||""; $("sv-port").value=i.port||22; $("sv-user").value="root"; $("sv-name").value=i.name||"";
       $("sv-desk").checked=!!i.desktop; $("sv-awg").value=i.awg_port||443; $("sv-domain").value=i.domain||""; $("sv-rdomain").value=i.reality_domain||"";
       document.querySelector('#sv-auth button[data-a="pw"]').click(); $("sv-pw").value="";
       if($("sv-desk").onchange) $("sv-desk").onchange({target:$("sv-desk")});
       $("sv-pw").scrollIntoView({block:"center",behavior:"smooth"}); $("sv-pw").focus(); $("sv-pw").placeholder="Пароль root от хостера";
     }catch(e){ alert(e.message); } });
   }catch(e){ $("sv-known").hidden=true; } }
-let svAuth="pw", svPoll=null;
+let svAuth="pw", svPoll=null, svFillId="", svApplied=false;
+$("sv-host").addEventListener("input",()=>{ svFillId=""; });
 document.querySelectorAll("#sv-auth button").forEach(b=>b.onclick=()=>{svAuth=b.dataset.a; document.querySelectorAll("#sv-auth button").forEach(x=>x.setAttribute("aria-pressed",x===b)); $("sv-pwbox").hidden=svAuth!=="pw"; $("sv-keybox").hidden=svAuth!=="key";});
-function svReq(){ return {host:$("sv-host").value.trim(),port:+$("sv-port").value||22,user:$("sv-user").value.trim(),name:$("sv-name").value.trim(),
+function svReq(){ return {profile_id:svFillId,host:$("sv-host").value.trim(),port:+$("sv-port").value||22,user:$("sv-user").value.trim(),name:$("sv-name").value.trim(),
   password:svAuth==="pw"?$("sv-pw").value:"",key:svAuth==="key"?$("sv-key").value:"",desktop:$("sv-desk").checked,chrome:$("sv-chrome").checked,claude:$("sv-claude").checked,awg_port:+$("sv-awg").value||443,domain:$("sv-domain").value.trim(),reality_domain:$("sv-rdomain").value.trim()}; }
 $("sv-check").onclick=async()=>{ $("sv-err").textContent=""; $("sv-check").disabled=true; $("sv-check").textContent="Подключаюсь…";
   try{ const i=await api("/api/setup/inspect",svReq());
@@ -649,9 +656,13 @@ function svWatch(){ const t0=Date.now(); clearInterval(svPoll); svPoll=setInterv
   $("sv-steps").innerHTML=steps.map((x,i)=>{ const cur=st.running&&i===steps.length-1; return '<div class="stp '+(cur?"cur":"")+'"><i>'+(cur?"":"✓")+'</i>'+esc(x.replace(/^\d+\/\d+ /,""))+'</div>'; }).join("")||'<div class="hint">Передаю файлы на сервер…</div>';
   $("sv-log").textContent=(st.log||[]).slice(-120).join("\n"); $("sv-time").textContent="· "+Math.floor((Date.now()-t0)/60000)+" мин";
   $("sv-err3").textContent=st.error?("Ошибка: "+st.error):""; $("sv-done").hidden=!st.done; $("sv-retry").hidden=!st.error; $("sv-cdnhint").hidden=!$("sv-domain").value.trim();
+  if(st.done && st.update && !svApplied){ svApplied=true; clearInterval(svPoll);
+    try{ await api("/api/setup/use",{}); svReset(); await refresh(); show("home");
+      toast("Сервер проверен, профиль «"+st.update+"» обновлён — переключаться не нужно"); }
+    catch(e){ svApplied=false; $("sv-err3").textContent=e.message; } return; }
   if(!st.running) clearInterval(svPoll); },2000); }
 // после установки — чистая форма (ход установки, пароль и ключ из полей убрать)
-function svReset(){ clearInterval(svPoll); $("sv-run").hidden=true; $("sv-inspect").hidden=true; $("sv-form").hidden=false;
+function svReset(){ clearInterval(svPoll); svFillId=""; svApplied=false; $("sv-run").hidden=true; $("sv-inspect").hidden=true; $("sv-form").hidden=false;
   ["sv-pw","sv-key","sv-host","sv-name","sv-rdomain","sv-domain"].forEach(id=>{ if($(id)) $(id).value=""; }); $("sv-steps").innerHTML=""; $("sv-log").textContent=""; }
 $("sv-use").onclick=async()=>{ try{ await api("/api/setup/use",{}); svReset(); await refresh(); show("home"); }catch(e){ $("sv-err3").textContent=e.message; } };
 $("sv-close").onclick=async()=>{ if(!confirm("Закрыть итог установки? Если профиль не скачан и на сервер не переключались, его придётся получить заново (мастер можно запустить повторно).")) return;

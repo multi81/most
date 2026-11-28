@@ -6,33 +6,15 @@ package core
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"strings"
 	"net/url"
 	"os"
 	"strconv"
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/curve25519"
 )
 
-// awgPub — открытый ключ из строки PrivateKey конфигурации AWG.
-func awgPub(conf string) string {
-	for _, l := range strings.Split(conf, "\n") {
-		k, v, ok := strings.Cut(l, "=")
-		if ok && strings.EqualFold(strings.TrimSpace(k), "PrivateKey") {
-			b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(v))
-			if err != nil {
-				return ""
-			}
-			pub, _ := curve25519.X25519(b, curve25519.Basepoint)
-			return base64.StdEncoding.EncodeToString(pub)
-		}
-	}
-	return ""
-}
 
 func TestAWGColdStart(t *testing.T) {
 	path := os.Getenv("MOST_AWG_BENCH")

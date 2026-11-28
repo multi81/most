@@ -42,6 +42,7 @@ type SetupReq struct {
 	RealityDomain string `json:"reality_domain"` // по желанию: свой домен (A → сервер, без облака) — маскировка Reality под свой сайт
 	Chrome   bool   `json:"chrome"`     // поставить Google Chrome на рабочий стол сервера
 	Claude   bool   `json:"claude"`     // поставить Claude Desktop (официальная бета Anthropic для Linux)
+	ProfileID string `json:"profile_id"` // проверка и доустановка уже установленного сервера: обновить этот профиль
 }
 
 type Setup struct {
@@ -55,6 +56,7 @@ type Setup struct {
 	result  *Profile
 	priv    string
 	sshPriv string // закрытый ключ SSH первого устройства (в профиль после установки)
+	update  string // имя профиля, который обновляется (доустановка того же сервера), иначе пусто
 	unit    string
 	started time.Time
 }
@@ -66,7 +68,7 @@ func (s *Setup) Reset() {
 	if s.running {
 		return
 	}
-	s.steps, s.logTail, s.errMsg, s.done, s.result, s.priv, s.sshPriv, s.unit = nil, nil, "", false, nil, "", "", ""
+	s.steps, s.logTail, s.errMsg, s.done, s.result, s.priv, s.sshPriv, s.unit, s.update = nil, nil, "", false, nil, "", "", "", ""
 	s.req = SetupReq{}
 }
 
@@ -76,6 +78,9 @@ func (s *Setup) state() map[string]any {
 	st := map[string]any{"running": s.running, "steps": s.steps, "log": s.logTail, "error": s.errMsg, "done": s.done}
 	if s.result != nil {
 		st["profile_name"] = s.result.Name
+	}
+	if s.update != "" {
+		st["update"] = s.update // доустановка: профиль обновляется на месте, «переключаться» не нужно
 	}
 	return st
 }
@@ -280,8 +285,21 @@ func (s *Setup) work() {
 	}
 	priv, pub := newAWGKey()
 	sshPriv, sshPub, _ := newSSHKey() // канал SSH первого устройства: закрытый ключ остаётся здесь
+	update := ""
+	// доустановка того же сервера: ключи этого устройства прежние — сервер узнаёт его и не заводит нового «владельца»,
+	// профиль обновляется на месте (канал SSH добавится, если его не было)
+	if old, err := profileByID(r.ProfileID); r.ProfileID != "" && err == nil && old.AWG != nil {
+		if k := awgPriv(old.AWG.Conf); k != "" && awgPub(old.AWG.Conf) != "" {
+			priv, pub, update = k, awgPub(old.AWG.Conf), old.Name
+			if old.SSH != nil && old.SSH.Key != "" {
+				if sp, err := sshPubOf(old.SSH.Key); err == nil {
+					sshPriv, sshPub = old.SSH.Key, sp
+				}
+			}
+		}
+	}
 	s.mu.Lock()
-	s.priv, s.sshPriv = priv, sshPriv
+	s.priv, s.sshPriv, s.update = priv, sshPriv, update
 	s.mu.Unlock()
 	script, _ := setupFS.ReadFile("setup/server-setup.sh")
 	admin, _ := setupFS.ReadFile("setup/most-admin.go.txt")
@@ -438,7 +456,20 @@ func (s *Setup) finish(c *ssh.Client) {
 	if r.Name != "" {
 		p.Name = r.Name
 	}
+	if s.update != "" { // тот же профиль: прежнее имя — он перезапишется, а не появится рядом второй
+		p.Name = s.update
+	}
 	s.result, s.done, s.running = &p, true, false
+}
+
+// updateTarget — номер профиля, который обновляется доустановкой того же сервера (пусто — новая установка).
+func (s *Setup) updateTarget() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.update == "" {
+		return ""
+	}
+	return s.req.ProfileID
 }
 
 func (s *Setup) profileJSON() ([]byte, error) {

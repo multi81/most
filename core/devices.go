@@ -102,6 +102,35 @@ func adminCall(chs []Channel, method, path, token string, body any, out any) err
 	return lastErr
 }
 
+// awgPub — открытый ключ из строки PrivateKey конфигурации AWG.
+func awgPub(conf string) string {
+	for _, l := range strings.Split(conf, "\n") {
+		k, v, ok := strings.Cut(l, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "PrivateKey") {
+			b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(v))
+			if err != nil {
+				return ""
+			}
+			pub, _ := curve25519.X25519(b, curve25519.Basepoint)
+			return base64.StdEncoding.EncodeToString(pub)
+		}
+	}
+	return ""
+}
+
+// awgPriv — закрытый ключ из строки PrivateKey конфигурации AWG (пусто — ключа нет).
+func awgPriv(conf string) string {
+	for _, l := range strings.Split(conf, "\n") {
+		k, v, ok := strings.Cut(l, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "PrivateKey") {
+			if v = strings.TrimSpace(v); v != "__LOCAL__" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
 // newAWGKey — пара ключей AWG (Curve25519): закрытый остаётся на устройстве.
 func newAWGKey() (priv, pub string) {
 	var k [32]byte
@@ -163,6 +192,15 @@ func enrollRaw(raw []byte) (*Profile, error) {
 		}
 	}
 	return &p, nil
+}
+
+// sshPubOf — строка authorized_keys для закрытого ключа OpenSSH.
+func sshPubOf(priv string) (string, error) {
+	sg, err := ssh.ParsePrivateKey([]byte(priv))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sg.PublicKey()))), nil
 }
 
 // newSSHKey — пара ключей ed25519 для канала SSH: закрытый (OpenSSH PEM) и открытый (строка authorized_keys).

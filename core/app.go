@@ -30,7 +30,7 @@ var webFS embed.FS
 const uiAddr = "127.0.0.1:47811"
 const rdpPort = 33400
 
-var version = "0.9.28"
+var version = "0.9.29"
 
 func itoa(i int) string { return strconv.Itoa(i) }
 
@@ -513,6 +513,28 @@ func (a *App) routes(mux *http.ServeMux) {
 		b, err := a.setup.profileJSON()
 		if err != nil {
 			fail(w, err)
+			return
+		}
+		if id := a.setup.updateTarget(); id != "" { // доустановка того же сервера: обновить его профиль на месте
+			p, err := replaceProfile(id, b)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			if id == activeID() { // работает сейчас — перезапустить каналы с новым профилем (RDP переподключится сам)
+				a.mu.Lock()
+				old := a.fwd
+				a.fwd = nil
+				a.mu.Unlock()
+				if old != nil {
+					a.egress.Stop()
+					old.stop()
+				}
+				a.use(p)
+			}
+			a.setup.Reset()
+			log.Printf("мастер: профиль «%s» обновлён после проверки сервера", p.Name)
+			reply(w, map[string]string{"ok": "1"})
 			return
 		}
 		p, err := importProfile(b)

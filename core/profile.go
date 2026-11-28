@@ -216,6 +216,24 @@ func deleteProfile(id string) error {
 }
 
 // importProfile — проверить, сохранить в список и сделать активным.
+// replaceProfile — записать итог доустановки поверх того же профиля (номер прежний, второй рядом не появляется).
+func replaceProfile(id string, raw []byte) (*Profile, error) {
+	if !idRe.MatchString(id) {
+		return nil, errors.New("нет такого сервера")
+	}
+	var p Profile
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, errors.New("итог установки повреждён: " + err.Error())
+	}
+	if p.AWG != nil && p.AWG.Host == "" {
+		p.AWG.Host = "10.77.0.1"
+	}
+	if p.SSH != nil && p.SSH.Port == 0 {
+		p.SSH.Port = 22
+	}
+	return &p, writeProfile(id, &p)
+}
+
 func importProfile(raw []byte) (*Profile, error) {
 	var p Profile
 	if err := json.Unmarshal(raw, &p); err != nil {

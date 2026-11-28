@@ -20,3 +20,22 @@ func TestSetupInfo(t *testing.T) {
 		t.Fatalf("по умолчанию: %+v", si)
 	}
 }
+
+// доустановка: ключи берутся из профиля — открытые должны совпасть с теми, что сервер уже знает
+func TestReuseDeviceKeys(t *testing.T) {
+	priv, pub := newAWGKey()
+	conf := "[Interface]\nPrivateKey = " + priv + "\nAddress = 10.77.0.5/24\n"
+	if awgPriv(conf) != priv || awgPub(conf) != pub {
+		t.Fatal("ключ AWG из профиля не совпал")
+	}
+	if awgPriv("[Interface]\nPrivateKey = __LOCAL__\n") != "" {
+		t.Fatal("заглушка __LOCAL__ не ключ")
+	}
+	sp, spub, err := newSSHKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := sshPubOf(sp); err != nil || got != spub {
+		t.Fatalf("ключ SSH: %q / %v", got, err)
+	}
+}

@@ -576,7 +576,11 @@ if [ "$DESKTOP" = 1 ] && id cloud >/dev/null 2>&1 && [[ "$OWNER_SSH" =~ ^ssh-ed2
   AK=/home/cloud/.ssh/authorized_keys
   install -d -m700 -o cloud -g cloud /home/cloud/.ssh
   touch $AK && chown cloud:cloud $AK && chmod 600 $AK
-  grep -q " most-dev:$OWNER_PUB$" $AK || printf '%s %s most-dev:%s\n' 'restrict,port-forwarding,permitopen="127.0.0.1:3389",command="/usr/sbin/nologin"' "$OWNER_SSH" "$OWNER_PUB" >> $AK
+  # у этого устройства уже был ключ (другой) — заменить: работает только тот, что сейчас у устройства
+  if ! grep -qF " $OWNER_SSH most-dev:$OWNER_PUB" $AK; then
+    { grep -vF " most-dev:$OWNER_PUB" $AK || true; printf '%s %s most-dev:%s\n' 'restrict,port-forwarding,permitopen="127.0.0.1:3389",command="/usr/sbin/nologin"' "$OWNER_SSH" "$OWNER_PUB"; } > $AK.new
+    chown cloud:cloud $AK.new && chmod 600 $AK.new && mv $AK.new $AK
+  fi
   SSHOK=1
 fi
 python3 - "$PUBIP" "$AWG_PORT" "$SRV_PUB" "$OWNER_PSK" "$OWNER_IP" "$PW" "$(hostname)" "$SSHOK" "$SSH_PORT" <<PY
