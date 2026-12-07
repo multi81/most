@@ -443,7 +443,7 @@ const T="__TOKEN__", $=id=>document.getElementById(id);
 async function api(p,body){
   const r=await fetch(p,{method:body===undefined?"GET":"POST",headers:{"X-Token":T,"Content-Type":"application/json"},
     body:body===undefined?undefined:(typeof body==="string"?body:JSON.stringify(body))});
-  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||("ошибка "+r.status)); return j;
+  const j=await r.json().catch(()=>({})); if(!r.ok){ const e=new Error(j.error||("ошибка "+r.status)); e.status=r.status; throw e; } return j;
 }
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmtRate=b=>b<1024?Math.round(b)+" Б/с":b<1048576?(b/1024).toFixed(b<10240?1:0)+" КБ/с":(b/1048576).toFixed(1)+" МБ/с";
@@ -544,8 +544,10 @@ async function loadDevices(){
       try{ await api("/api/devices/delete",{Pub:b.dataset.del}); loadDevices(); }catch(e){ alert(e.message); } });
   }catch(e){ $("devlist").textContent=e.message; }
 }
-let lost=0; // окно от прежнего запуска: программа перезапущена (новый ключ) или выключена — закрыть окно само
-async function refresh(){ try{S=await api("/api/state"); lost=0; render();}catch(e){ if(++lost>=4){ document.body.innerHTML="<main style='padding:40px'><h1>«Мост» перезапущен</h1><p class='sub'>Это окно от прежнего запуска и закроется само. Новое открывается щелчком по значку у часов.</p></main>"; setTimeout(()=>window.close(),2000); } } }
+// окно от прежнего запуска: программа перезапущена с новым ключом (ответ 403) — закрыть окно само.
+// Сбой связи (сон компьютера, долгая пауза) — не перезапуск: ждать и опрашивать дальше, окно оживёт само.
+let lost=0;
+async function refresh(){ try{S=await api("/api/state"); lost=0; render();}catch(e){ if(e.status!==403){ lost=0; return; } if(++lost>=4){ document.body.innerHTML="<main style='padding:40px'><h1>«Мост» перезапущен</h1><p class='sub'>Это окно от прежнего запуска и закроется само. Новое открывается щелчком по значку у часов.</p></main>"; setTimeout(()=>window.close(),2000); } } }
 async function refreshStats(){ try{ST=await api("/api/stats"); drawAll();}catch(e){} }
 async function loadLog(){ try{const j=await api("/api/log"); $("logtext").textContent=j.lines.slice().reverse().join("\n");}catch(e){} }
 async function importFile(input,errEl){ errEl.textContent=""; const f=input.files[0]; if(!f) return;
