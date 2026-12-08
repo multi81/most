@@ -528,6 +528,35 @@ EOF
       echo "##INFO Claude пропущен: нет связи с downloads.claude.ai или ключ подписи не совпал с ключом Anthropic"
     fi
   fi
+  # ChatGPT с Codex (по желанию): официальное приложение OpenAI для Linux (превью, learn.chatgpt.com/docs/linux/linux-app).
+  # Пакет .deb с сайта OpenAI по https; при установке он сам подключает подписанный репозиторий OpenAI —
+  # дальше обновляется вместе с системой. Сбой не останавливает подготовку.
+  if [ "${MOST_CHATGPT:-0}" = 1 ] && ! installed chatgpt; then
+    CD=/root/most-setup/chatgpt_amd64.deb
+    if retry curl --proto '=https' --tlsv1.2 -fsSL --max-time 300 -o "$CD" \
+         https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_amd64.deb \
+       && [ "$(dpkg-deb -f "$CD" Package 2>/dev/null)" = chatgpt ]; then
+      apt_i "$CD" >/dev/null || echo "##INFO ChatGPT не поставился — рабочий стол работает и без него"
+    else
+      echo "##INFO ChatGPT пропущен: нет связи с сайтом OpenAI или пакет не тот"
+    fi
+    rm -f "$CD"
+  fi
+  # Perplexity (по желанию): своего приложения для Linux у Perplexity нет — отдельное окно сайта через Chrome,
+  # без адресной строки, со своим значком в меню и на рабочем столе (выглядит как приложение, стороннего не ставим)
+  if [ "${MOST_PERPLEXITY:-0}" = 1 ] && command -v google-chrome-stable >/dev/null; then
+    PI=/usr/share/pixmaps/most-perplexity.png
+    [ -s "$PI" ] || curl --proto '=https' -fsSL --max-time 30 -o "$PI" https://www.perplexity.ai/apple-touch-icon.png 2>/dev/null \
+      && file -b --mime-type "$PI" 2>/dev/null | grep -q '^image/' || { rm -f "$PI"; PI=internet-web-browser; }
+    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Perplexity' 'Comment=Perplexity — поиск с ответами (окно сайта)' \
+      'Exec=google-chrome-stable --app=https://www.perplexity.ai/ --class=Perplexity --user-data-dir=/home/cloud/.config/perplexity-app' \
+      "Icon=$PI" 'StartupWMClass=Perplexity' 'Categories=Network;Office;' 'Terminal=false' > /usr/share/applications/most-perplexity.desktop
+    for d in "/home/cloud/Рабочий стол" /home/cloud/Desktop; do
+      [ -d "$d" ] && install -m755 -o cloud -g cloud /usr/share/applications/most-perplexity.desktop "$d/Perplexity.desktop"
+    done
+  elif [ "${MOST_PERPLEXITY:-0}" = 1 ]; then
+    echo "##INFO Perplexity пропущен: для его окна нужен Chrome"
+  fi
   # на KDE вход в Claude хранится в KDE Wallet; gnome-keyring (его тянут пакеты рабочего стола) с ним конфликтует —
   # по документации Anthropic убрать (удаляется только он сам)
   if installed claude-desktop && installed gnome-keyring; then

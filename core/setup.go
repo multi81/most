@@ -42,6 +42,8 @@ type SetupReq struct {
 	RealityDomain string `json:"reality_domain"` // по желанию: свой домен (A → сервер, без облака) — маскировка Reality под свой сайт
 	Chrome   bool   `json:"chrome"`     // поставить Google Chrome на рабочий стол сервера
 	Claude   bool   `json:"claude"`     // поставить Claude Desktop (официальная бета Anthropic для Linux)
+	ChatGPT    bool `json:"chatgpt"`    // поставить ChatGPT с Codex (официальное приложение OpenAI для Linux, превью)
+	Perplexity bool `json:"perplexity"` // окно сайта Perplexity через Chrome (своего приложения для Linux у них нет)
 	ProfileID string `json:"profile_id"` // проверка и доустановка уже установленного сервера: обновить этот профиль
 }
 
@@ -322,8 +324,9 @@ func (s *Setup) work() {
 	}
 	unit := "most-setup-" + strconv.FormatInt(time.Now().Unix(), 10)
 	cmd := fmt.Sprintf("systemd-run --unit=%s --collect --setenv=MOST_OWNER_PUB=%s --setenv=MOST_AWG_PORT=%d --setenv=MOST_DESKTOP=%s "+
-		"--setenv=MOST_PWFILE=/root/most-setup/pw --setenv=MOST_PUBLIC_IP=%s --setenv=MOST_DOMAIN=%s --setenv=MOST_REALITY_DOMAIN=%s --setenv=MOST_CHROME=%s --setenv=MOST_CLAUDE=%s --setenv=MOST_OWNER_SSH=%s --setenv=MOST_SRC=/root/most-setup bash /root/most-setup/server-setup.sh",
-		unit, shq(pub), r.AWGPort, desk, shq(r.Host), shq(r.Domain), shq(r.RealityDomain), map[bool]string{true: "1", false: "0"}[r.Chrome && r.Desktop], map[bool]string{true: "1", false: "0"}[r.Claude && r.Desktop], shq(sshPub))
+		"--setenv=MOST_PWFILE=/root/most-setup/pw --setenv=MOST_PUBLIC_IP=%s --setenv=MOST_DOMAIN=%s --setenv=MOST_REALITY_DOMAIN=%s --setenv=MOST_CHROME=%s --setenv=MOST_CLAUDE=%s --setenv=MOST_CHATGPT=%s --setenv=MOST_PERPLEXITY=%s --setenv=MOST_OWNER_SSH=%s --setenv=MOST_SRC=/root/most-setup bash /root/most-setup/server-setup.sh",
+		unit, shq(pub), r.AWGPort, desk, shq(r.Host), shq(r.Domain), shq(r.RealityDomain), map[bool]string{true: "1", false: "0"}[r.Chrome && r.Desktop], map[bool]string{true: "1", false: "0"}[r.Claude && r.Desktop],
+		map[bool]string{true: "1", false: "0"}[r.ChatGPT && r.Desktop], map[bool]string{true: "1", false: "0"}[r.Perplexity && r.Desktop && r.Chrome], shq(sshPub))
 	if out, err := r.run(c, ": > /var/log/most-setup.log; "+cmd, nil); err != nil {
 		s.fail("не удалось запустить установку: " + out)
 		return
@@ -422,27 +425,43 @@ func (s *Setup) follow(unit string) {
 
 func (s *Setup) finish(c *ssh.Client) {
 	r := s.req
-	out, err := r.run(c, "cat /root/most-setup-result.json && shred -u /root/most-setup-result.json", nil)
-	if err != nil {
-		s.fail("не удалось забрать итог: " + out)
-		return
-	}
-	// в выводе бывают и предупреждения sudo (stderr вместе со stdout: «unable to resolve host» сразу после
-	// перезапуска служб) — взять только сам JSON
-	js := strings.TrimSpace(out)
-	if i, j := strings.Index(js, "{"), strings.LastIndex(js, "}"); i >= 0 && j > i {
-		js = js[i : j+1]
-	}
+	// итог читается до 5 раз и удаляется с сервера только после того, как разобрался: раньше его стирали сразу
+	// после чтения, и единичный сбой чтения (пустой вывод) губил всю установку без второй попытки
 	var p Profile
-	if err := json.Unmarshal([]byte(js), &p); err != nil || p.AWG == nil {
-		why := "нет AWG"
-		if err != nil {
-			why = err.Error() // текст ошибки разбора, без самого итога (в нём пароль)
+	var out, why string
+	for try := 0; try < 5; try++ {
+		if try > 0 {
+			time.Sleep(3 * time.Second)
 		}
-		log.Printf("мастер: итог не разобран (%d байт): %s", len(out), why)
-		s.fail("итог установки повреждён: " + why)
+		var err error
+		out, err = r.run(c, "cat /root/most-setup-result.json", nil)
+		if err != nil {
+			why = "не удалось забрать итог: " + out
+			continue
+		}
+		// в выводе бывают и предупреждения sudo (stderr вместе со stdout: «unable to resolve host» сразу после
+		// перезапуска служб) — взять только сам JSON
+		js := strings.TrimSpace(out)
+		if i, j := strings.Index(js, "{"), strings.LastIndex(js, "}"); i >= 0 && j > i {
+			js = js[i : j+1]
+		}
+		p = Profile{}
+		if err := json.Unmarshal([]byte(js), &p); err != nil || p.AWG == nil {
+			why = "итог установки повреждён: нет AWG"
+			if err != nil {
+				why = "итог установки повреждён: " + err.Error() // без самого итога (в нём пароль)
+			}
+			log.Printf("мастер: итог не разобран (%d байт), попытка %d: %s", len(out), try+1, why)
+			continue
+		}
+		why = ""
+		break
+	}
+	if why != "" {
+		s.fail(why)
 		return
 	}
+	_, _ = r.run(c, "shred -u /root/most-setup-result.json", nil)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p.AWG.Conf = strings.Replace(p.AWG.Conf, "__LOCAL__", s.priv, 1)

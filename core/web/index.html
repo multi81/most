@@ -389,6 +389,10 @@ body:not(.is-mac) .mac-only{display:none!important}
             <label class="switch"><input type="checkbox" id="sv-chrome" checked aria-label="Chrome"><span></span></label></div>
           <div class="row" id="sv-clauderow"><div><b>Claude на сервере</b><small>Официальное приложение Anthropic для Linux (бета) из их репозитория: чат и Claude Code на рабочем столе сервера, обновляется вместе с системой. Вход — вашей учётной записью Claude.</small></div>
             <label class="switch"><input type="checkbox" id="sv-claude" checked aria-label="Claude"><span></span></label></div>
+          <div class="row" id="sv-chatgptrow"><div><b>ChatGPT и Codex на сервере</b><small>Официальное приложение OpenAI для Linux (превью): чат и Codex на рабочем столе сервера, обновляется вместе с системой. Вход — вашей учётной записью ChatGPT.</small></div>
+            <label class="switch"><input type="checkbox" id="sv-chatgpt" checked aria-label="ChatGPT и Codex"><span></span></label></div>
+          <div class="row" id="sv-pplxrow"><div><b>Perplexity на сервере</b><small>Своего приложения для Linux у Perplexity нет — отдельное окно сайта через Chrome, со значком в меню и на рабочем столе. Нужен Chrome.</small></div>
+            <label class="switch"><input type="checkbox" id="sv-pplx" checked aria-label="Perplexity"><span></span></label></div>
           <div class="row"><div><b>Порт AmneziaWG (UDP)</b><small>443 лучше проходит защиту хостеров</small></div><input id="sv-awg" value="443" class="inp" style="width:90px" inputmode="numeric"></div>
           <div class="row"><div style="flex:1"><b>Домен для маскировки (рекомендуется)</b><small>Свой домен или поддомен с записью A на IP сервера, в Cloudflare — <b>серое облачко</b> (только DNS). Канал Reality будет выглядеть как обычный сайт на этом домене: мастер поставит на сервер страницу-заглушку с настоящим сертификатом. Под своим доменом Reality проходит фильтры провайдеров заметно лучше, чем под чужим сайтом. Без домена — маскировка под www.samsung.com.</small>
             <input id="sv-rdomain" class="inp" placeholder="site.example.com" style="margin-top:6px"></div></div>
@@ -639,7 +643,7 @@ let svAuth="pw", svPoll=null, svFillId="", svApplied=false;
 $("sv-host").addEventListener("input",()=>{ svFillId=""; });
 document.querySelectorAll("#sv-auth button").forEach(b=>b.onclick=()=>{svAuth=b.dataset.a; document.querySelectorAll("#sv-auth button").forEach(x=>x.setAttribute("aria-pressed",x===b)); $("sv-pwbox").hidden=svAuth!=="pw"; $("sv-keybox").hidden=svAuth!=="key";});
 function svReq(){ return {profile_id:svFillId,host:$("sv-host").value.trim(),port:+$("sv-port").value||22,user:$("sv-user").value.trim(),name:$("sv-name").value.trim(),
-  password:svAuth==="pw"?$("sv-pw").value:"",key:svAuth==="key"?$("sv-key").value:"",desktop:$("sv-desk").checked,chrome:$("sv-chrome").checked,claude:$("sv-claude").checked,awg_port:+$("sv-awg").value||443,domain:$("sv-domain").value.trim(),reality_domain:$("sv-rdomain").value.trim()}; }
+  password:svAuth==="pw"?$("sv-pw").value:"",key:svAuth==="key"?$("sv-key").value:"",desktop:$("sv-desk").checked,chrome:$("sv-chrome").checked,claude:$("sv-claude").checked,chatgpt:$("sv-chatgpt").checked,perplexity:$("sv-pplx").checked&&$("sv-chrome").checked,awg_port:+$("sv-awg").value||443,domain:$("sv-domain").value.trim(),reality_domain:$("sv-rdomain").value.trim()}; }
 $("sv-check").onclick=async()=>{ $("sv-err").textContent=""; $("sv-check").disabled=true; $("sv-check").textContent="Подключаюсь…";
   try{ const i=await api("/api/setup/inspect",svReq());
     const w=(i.warnings||[]).map(x=>'<div class="err">⚠ '+esc(x)+'</div>').join("");
@@ -648,7 +652,8 @@ $("sv-check").onclick=async()=>{ $("sv-err").textContent=""; $("sv-check").disab
     $("sv-fp").textContent=i.fingerprint; $("sv-fpok").checked=false; $("sv-start").disabled=true; window.svFP=i.fingerprint;
     $("sv-form").hidden=true; $("sv-inspect").hidden=false;
   }catch(e){ $("sv-err").textContent=e.message; } finally{ $("sv-check").disabled=false; $("sv-check").textContent="Проверить сервер"; } };
-$("sv-desk").onchange=e=>{ $("sv-chromerow").hidden=$("sv-clauderow").hidden=!e.target.checked; };
+$("sv-desk").onchange=e=>{ $("sv-chromerow").hidden=$("sv-clauderow").hidden=$("sv-chatgptrow").hidden=!e.target.checked; $("sv-pplxrow").hidden=!e.target.checked||!$("sv-chrome").checked; };
+$("sv-chrome").addEventListener("change",()=>{ $("sv-pplxrow").hidden=!$("sv-desk").checked||!$("sv-chrome").checked; });
 $("sv-fpok").onchange=e=>$("sv-start").disabled=!e.target.checked;
 $("sv-back").onclick=()=>{ $("sv-inspect").hidden=true; $("sv-form").hidden=false; };
 $("sv-start").onclick=async()=>{ $("sv-err2").textContent=""; const r=svReq(); r.hostkey=window.svFP;

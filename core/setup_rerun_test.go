@@ -53,7 +53,8 @@ func TestSetupRerun(t *testing.T) {
 	}
 	SetDataDir(t.TempDir())
 	base := SetupReq{Host: host, User: os.Getenv("MOST_SETUP_USER"), Key: string(key), Name: "Проверка доустановки",
-		Desktop: true, AWGPort: 443}
+		Desktop: true, AWGPort: 443, Chrome: os.Getenv("MOST_SETUP_APPS") == "1",
+		ChatGPT: os.Getenv("MOST_SETUP_APPS") == "1", Perplexity: os.Getenv("MOST_SETUP_APPS") == "1"}
 
 	// 1. «старое» устройство: профиль владельца без канала SSH (как у серверов, поставленных до 0.9.23)
 	s1 := runSetup(t, base)
